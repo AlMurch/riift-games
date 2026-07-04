@@ -565,9 +565,17 @@ function updatePlayer(dt) {
     // shoulder and you'll slow down; drive the steep stuff and drop for speed
     p.vx += PEEL * WAVE_PUSH * (0.25 + 1.35 * steep) * dt;
     p.vx += PEEL * Math.max(0, hy) * (140 + 280 * steep) * dt;
-    // steer the line: vx eases toward heading-x (turn to carve / cut back)
+    // rail grip THROUGH THE WATER: velocity relative to the wave's carry tracks
+    // the nose hard — the board goes where it's pointed, the wave still holds
+    // your station on the face
+    const rvx = p.vx, rvy = p.vy - face.speed;
+    const rspd = Math.hypot(rvx, rvy);
+    if (rspd > 1) {
+      const g = Math.min(1, 6 * dt);
+      p.vx += (hx * rspd - rvx) * g;
+      p.vy += (hy * rspd - rvy) * g;
+    }
     const spd = Math.hypot(p.vx, p.vy);
-    p.vx += (hx * spd - p.vx) * Math.min(1, 3.4 * dt);
 
     if (p.safe <= 0) {
       if (whitewaterAt(face, p.x) && !motoring) { wipeout(); return; }  // motor punches through
@@ -594,10 +602,10 @@ function updatePlayer(dt) {
       }
     }
   } else {
-    // flat water / paddling out — heading-driven, no wave help
+    // flat water / paddling out — the foil tracks its nose tightly
     const spd = Math.hypot(p.vx, p.vy);
     if (spd > 1) {
-      const k = Math.min(1, 2.6 * dt);
+      const k = Math.min(1, 5.2 * dt);
       p.vx += (hx * spd - p.vx) * k;
       p.vy += (hy * spd - p.vy) * k;
     }
@@ -1280,6 +1288,7 @@ window.__dbg = () => ({
     closing: w.closing, energy: +w.energy.toFixed(2), peelX: Math.round(w.peelX) })),
   ride: !!player.ride, waveScore: Math.round(player.waveScore), score: Math.round(score),
   batt: +player.batt.toFixed(1), spd: Math.round(Math.hypot(player.vx, player.vy)),
+  velAng: +Math.atan2(player.vx, -player.vy).toFixed(2),
   zoom: +zoomK.toFixed(2), eyeX: Math.round(eyeX),
   screenX: Math.round(project(player.x, player.y).x), W
 });
