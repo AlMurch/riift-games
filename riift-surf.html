@@ -196,12 +196,19 @@ const POINT_X = 0;              // the point/headland
 // RIGHT and the wave peels toward screen-LEFT. PEEL is the peel direction in x.
 const PEEL = -1;
 const ROCK_TIP_Y = 2620;        // how far seaward the headland reaches
+// The rocky shoreline runs DIAGONALLY: the tip sits at the point (out at sea,
+// screen top-right) and the rocks reach further left the closer to the beach —
+// the classic point-break line viewed from inside the bay.
+function rockEdgeX(y) {
+  const t = Math.max(0, Math.min(1, (y - ROCK_TIP_Y) / (SHORE_Y - 40 - ROCK_TIP_Y)));
+  return POINT_X + 20 - 900 * t;
+}
 const BREAK_Y = SHORE_Y - 1180; // where waves stand up and start to break
 const WAVE_SPEED = 150;         // shoreward drift of the swell (px/s) — tuned for catchability
 // a swell appears motorBackSec before it breaks, so you always get that long to
 // kick out of the last one and motor back to the takeoff for the next.
 const SPAWN_Y = Math.max(300, BREAK_Y - WAVE_SPEED * CONFIG.motorBackSec);
-const TAKEOFF_X = POINT_X + PEEL * 150;  // where you sit to catch it, just off the point
+const TAKEOFF_X = POINT_X + PEEL * 280;  // where you sit to catch it, just off the point rocks
 const TURN_RATE = CONFIG.turnRate;
 const MOTOR_ACC = 300;
 const MAX_SPD = 300, MAX_SPD_WAVE = 420;
@@ -250,9 +257,9 @@ function project(x, y) {
 let state = 'menu';             // menu | run
 let tGlobal = 0;
 const player = {
-  x: TAKEOFF_X - 60, y: BREAK_Y + 300,   // resting in the flat water inside the takeoff
+  x: TAKEOFF_X - 170, y: BREAK_Y + 200,  // resting in the flat water just inside the takeoff
   vx: 0, vy: 0,
-  h: 0,                         // facing out to sea: motor up, arc 180°, catch one
+  h: Math.PI,                   // facing the beach; motor up and swing round to catch one
   tumble: 0, safe: 0,
   ride: null,
   waveScore: 0, rideT: 0, mult: 1,
@@ -265,7 +272,7 @@ let waveTimer = 2.5, waveId = 0;
 // R — restart the session from the flat water
 function resetSession() {
   Object.assign(player, {
-    x: TAKEOFF_X - 60, y: BREAK_Y + 300, vx: 0, vy: 0, h: 0,
+    x: TAKEOFF_X - 170, y: BREAK_Y + 200, vx: 0, vy: 0, h: Math.PI,
     tumble: 0, safe: 0, ride: null, waveScore: 0, rideT: 0, mult: 1, combo: 0
   });
   score = 0;
@@ -535,9 +542,9 @@ function updatePlayer(dt) {
   p.x += p.vx * dt;
   p.y += p.vy * dt;
 
-  // the headland rocks — soft push-off, no penalty
-  if (p.y > ROCK_TIP_Y - 20 && p.x > POINT_X - 70) {
-    p.x = POINT_X - 70;
+  // the rocky shoreline — soft push-off along its diagonal, no penalty
+  if (p.y > ROCK_TIP_Y - 20 && p.x > rockEdgeX(p.y) - 50) {
+    p.x = rockEdgeX(p.y) - 50;
     if (p.vx > 0) p.vx = -40;
   }
   // beach — run aground softly
@@ -857,11 +864,11 @@ function drawHeadland() {
 function drawReefTip() {
   const tip = project(POINT_X, ROCK_TIP_Y);
   if (tip.x < -120) return;
-  const steps = 5;
+  const steps = 7;
   const edge = [];
   for (let i = 0; i <= steps; i++) {
     const yy = ROCK_TIP_Y + (SHORE_Y - 40 - ROCK_TIP_Y) * (i / steps);
-    const xx = POINT_X + 30 - 90 * (i / steps) - 16 * Math.sin(i * 2.1);
+    const xx = rockEdgeX(yy) - 18 * Math.sin(i * 2.1);
     edge.push(project(xx, yy));
   }
   const rightX = Math.max(W + 30, ...edge.map(p => p.x)) + 30;
@@ -878,13 +885,15 @@ function drawReefTip() {
   ctx.fillStyle = rg;
   ctx.fill();
 
-  for (let i = 0; i < 3; i++) {
-    const p = project(POINT_X + 50 - i * 40, ROCK_TIP_Y + 60 + i * 90);
+  // boulders scattered just off the rock line, foam washing around them
+  for (let i = 0; i < 4; i++) {
+    const yy = ROCK_TIP_Y + 90 + i * 220;
+    const p = project(rockEdgeX(yy) - 30 - (i % 2) * 26, yy);
     ctx.fillStyle = i % 2 ? '#4e4530' : '#5e523a';
     ctx.beginPath(); ctx.ellipse(p.x, p.y, 11 * p.s * 2.2, 6 * p.s * 2.2, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.72)';
     ctx.beginPath();
-    ctx.ellipse(p.x + 6 * p.s, p.y + 4 * p.s, 9 * p.s * (1.6 + 0.5 * Math.sin(tGlobal * 3 + i)), 3 * p.s * 2, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.x - 6 * p.s, p.y + 4 * p.s, 9 * p.s * (1.6 + 0.5 * Math.sin(tGlobal * 3 + i)), 3 * p.s * 2, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 }
