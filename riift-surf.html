@@ -66,6 +66,7 @@
     <div class="tag caps-wide" id="locTag">Surf</div>
   </div>
   <div id="stats">
+    <div class="chip"><div class="v" id="hudBatt">45<small>s</small></div><div class="k caps">Battery</div></div>
     <div class="chip"><div class="v" id="hudWave">–</div><div class="k caps">Wave</div></div>
     <div class="chip score"><div class="v" id="hudScore">0</div><div class="k caps">Score</div></div>
     <div class="chip"><div class="v" id="hudBest">0</div><div class="k caps">Best wave</div></div>
@@ -85,11 +86,11 @@
   <div class="rule"></div>
   <div class="howto">
     <span class="key">&#9664;</span><span class="key">&#9654;</span> steer &nbsp;&middot;&nbsp; <span class="key">SPACE</span> motor &nbsp;&middot;&nbsp; <span class="key">R</span> restart &nbsp;&middot;&nbsp; <span class="key">M</span> music<br>
-    Hold <b>SPACE</b> to motor up onto the foil, arc around 180&deg;<br>
-    and catch the <b>right-hander</b> wrapping off Cape Byron.<br>
-    <b>Carve up &amp; down the face</b> for speed as it peels left &mdash;<br>
-    stay near the <b>pocket</b> for the multiplier. Kick over the<br>
-    back before the closeout, then motor back for the next one.
+    Motor up with <b>SPACE</b> &mdash; the battery only holds <b>45&nbsp;s</b>, so let<br>
+    the wave do the work: <b>steep sections generate speed</b>, the<br>
+    flats bleed it, and if you're too slow off the wave <b>you stall</b>.<br>
+    Catch the right-hander off the point, carve the long wall,<br>
+    kick out before the closeout &mdash; the squad scores every wave.
   </div>
   <div class="cta caps" id="ovCta">Press any key / tap to surf</div>
 </div>
@@ -115,6 +116,7 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const hudWave = document.getElementById('hudWave');
 const hudScore = document.getElementById('hudScore');
 const hudBest = document.getElementById('hudBest');
+const hudBatt = document.getElementById('hudBatt');
 const overlay = document.getElementById('overlay');
 
 let W = 0, H = 0, DPR = 1;
@@ -231,9 +233,11 @@ function toggleMusic() {
 const CONFIG = {
   location: 'wategos',
   wavePeriodSec: 10,   // a new wave rolls through every N seconds (the swell interval)
-  rideSec: 9,          // how many seconds the wall peels before it closes out
+  rideSec: 20,         // how many seconds the wall peels before it closes out
   motorBackSec: 10,    // rough time to motor from a pull-off back to the takeoff
   turnRate: 2.15,      // steering rate (rad/s) — quick enough to carve, still stable
+  batterySec: 45,      // motor battery — counts down while you hold SPACE
+  stallSpd: 55,        // below this speed (off the wave) the foil stalls and you fall
 };
 
 // ---------- locations (swappable; today: Wategos, Byron Bay) ----------
@@ -246,7 +250,7 @@ const LOCATIONS = {
     hills: '#3f6b3a', hillsFar: '#5c8a52',               // vegetated Cape Byron
     lighthouse: true,
     hand: 'right',       // right-hander: point on screen-right, peels toward screen-left
-    peelTaper: 1700,     // how far down the line the open face stays rideable (world-x)
+    peelTaper: 2600,     // how far down the line the open face stays rideable (world-x) — long shoulder
     peelSpd: 66,         // how fast the pocket runs down the line (px/s)
   },
 };
@@ -259,7 +263,7 @@ const POINT_X = 0;              // the point/headland
 // A RIGHT-hander (Byron style): viewed from the land the point sits on the
 // RIGHT and the wave peels toward screen-LEFT. PEEL is the peel direction in x.
 const PEEL = -1;
-const ROCK_TIP_Y = 2620;        // how far seaward the headland reaches
+const ROCK_TIP_Y = 1880;        // how far seaward the headland reaches (just inside the break)
 // The rocky shoreline runs DIAGONALLY: the tip sits at the point (out at sea,
 // screen top-right) and the rocks reach further left the closer to the beach —
 // the classic point-break line viewed from inside the bay.
@@ -267,8 +271,8 @@ function rockEdgeX(y) {
   const t = Math.max(0, Math.min(1, (y - ROCK_TIP_Y) / (SHORE_Y - 40 - ROCK_TIP_Y)));
   return POINT_X + 20 - 900 * t;
 }
-const BREAK_Y = SHORE_Y - 1180; // where waves stand up and start to break
-const WAVE_SPEED = 150;         // shoreward drift of the swell (px/s) — tuned for catchability
+const BREAK_Y = SHORE_Y - 2180; // breaks far out — a long ride to the beach (~rideSec of wall)
+const WAVE_SPEED = 95;          // shoreward drift of the swell (px/s) — slower = longer rides
 // a swell appears motorBackSec before it breaks, so you always get that long to
 // kick out of the last one and motor back to the takeoff for the next.
 const SPAWN_Y = Math.max(300, BREAK_Y - WAVE_SPEED * CONFIG.motorBackSec);
@@ -327,8 +331,11 @@ const player = {
   tumble: 0, safe: 0,
   ride: null,
   waveScore: 0, rideT: 0, mult: 1,
-  combo: 0
+  combo: 0,
+  batt: CONFIG.batterySec,      // motor battery (seconds)
+  wasFly: false                 // armed once up to speed — stall below stallSpd off the wave
 };
+let cheer = null;               // {pts, until} — the squad on the point holds up the score
 let score = 0;
 let waves = [], particles = [], trail = [], toasts = [];
 let waveTimer = 2.5, waveId = 0;
@@ -337,8 +344,10 @@ let waveTimer = 2.5, waveId = 0;
 function resetSession() {
   Object.assign(player, {
     x: TAKEOFF_X - 170, y: BREAK_Y + 200, vx: 0, vy: 0, h: Math.PI,
-    tumble: 0, safe: 0, ride: null, waveScore: 0, rideT: 0, mult: 1, combo: 0
+    tumble: 0, safe: 0, ride: null, waveScore: 0, rideT: 0, mult: 1, combo: 0,
+    batt: CONFIG.batterySec, wasFly: false
   });
+  cheer = null;
   score = 0;
   waves = []; particles = []; trail = []; toasts = [];
   waveTimer = 3;
@@ -438,16 +447,18 @@ function bankWave(clean) {
   score += pts;
   if (player.waveScore > bestWave) { bestWave = player.waveScore; saveBest(); hudBest.textContent = Math.floor(bestWave); }
   toast(msg, '#7ceefc');
+  cheer = { pts: Math.floor(pts), until: tGlobal + 5 };   // the squad on the point goes off
   player.ride = null; player.waveScore = 0; player.rideT = 0;
 }
 
-function wipeout() {
+function wipeout(label) {
   player.tumble = 1.4; player.safe = 2.4;
   player.combo = 0;
+  player.wasFly = false;
   const lost = Math.floor(player.waveScore);
   player.ride = null; player.waveScore = 0; player.rideT = 0;
   splash();
-  toast(lost > 0 ? 'WIPEOUT  –' + lost + ' lost' : 'WIPEOUT', '#ff8a7a');
+  toast(label || (lost > 0 ? 'WIPEOUT  –' + lost + ' lost' : 'WIPEOUT'), '#ff8a7a');
   for (let i = 0; i < (RM ? 12 : 34); i++) {
     particles.push({
       x: player.x + (Math.random() - 0.5) * 30, y: player.y + (Math.random() - 0.5) * 30,
@@ -512,8 +523,11 @@ function updatePlayer(dt) {
   if (keys.right) p.h += TURN_RATE * dt;
 
   const hx = Math.sin(p.h), hy = -Math.cos(p.h);
+  const motoring = keys.motor && p.batt > 0;   // no battery, no motor — and no punching through foam
 
-  if (keys.motor && state === 'run') {
+  if (keys.motor && state === 'run' && p.batt > 0) {
+    p.batt = Math.max(0, p.batt - dt);
+    if (p.batt === 0) toast('BATTERY EMPTY!', '#ff8a7a');
     p.vx += hx * MOTOR_ACC * dt;
     p.vy += hy * MOTOR_ACC * dt;
     if (!RM && Math.random() < dt * 50) {
@@ -543,20 +557,20 @@ function updatePlayer(dt) {
     //    and draws your line along the wall.
     const dy = p.y - face.y;
     const targetDy = Math.max(-80, Math.min(130, 70 + hy * 150));
-    const lock = keys.motor ? 0.9 : 4.5;
+    const lock = motoring ? 0.9 : 4.5;
     const targetVy = face.speed + Math.max(-200, Math.min(200, (targetDy - dy) * 2.4));
     p.vy += (targetVy - p.vy) * Math.min(1, lock * dt);
 
-    // the wave's vertical energy: steeper section = more drive down the line,
-    // and dropping down the face converts height into speed
-    p.vx += PEEL * WAVE_PUSH * (0.4 + 0.9 * steep) * dt;
-    p.vx += PEEL * Math.max(0, hy) * 260 * dt;
+    // the wave's vertical energy: STEEP sections are the engine — park on the
+    // shoulder and you'll slow down; drive the steep stuff and drop for speed
+    p.vx += PEEL * WAVE_PUSH * (0.25 + 1.35 * steep) * dt;
+    p.vx += PEEL * Math.max(0, hy) * (140 + 280 * steep) * dt;
     // steer the line: vx eases toward heading-x (turn to carve / cut back)
     const spd = Math.hypot(p.vx, p.vy);
     p.vx += (hx * spd - p.vx) * Math.min(1, 3.4 * dt);
 
     if (p.safe <= 0) {
-      if (whitewaterAt(face, p.x) && !keys.motor) { wipeout(); return; }  // motor punches through
+      if (whitewaterAt(face, p.x) && !motoring) { wipeout(); return; }  // motor punches through
       if (steep > 0.22) {
         if (p.ride !== face) {
           if (p.ride) bankWave(false);
@@ -592,7 +606,7 @@ function updatePlayer(dt) {
 
   if (p.ride && (p.ride.gone || p.ride.y > SHORE_Y - 140)) bankWave(false);
 
-  if (!onFace && p.safe <= 0 && !keys.motor) {
+  if (!onFace && p.safe <= 0 && !motoring) {
     for (const w of waves) {
       const dy = p.y - w.y;
       if (w.broken && dy > -52 && dy < 96 && whitewaterAt(w, p.x)) { wipeout(); return; }
@@ -604,6 +618,14 @@ function updatePlayer(dt) {
   const cap = onFace ? MAX_SPD_WAVE : MAX_SPD;
   const spd = Math.hypot(p.vx, p.vy);
   if (spd > cap) { p.vx *= cap / spd; p.vy *= cap / spd; }
+
+  // a foil needs speed: off the wave, drop below stall speed and you fall.
+  // (the wave itself keeps you gliding — the danger is the flats)
+  if (spd > 90) p.wasFly = true;
+  if (p.wasFly && !onFace && p.safe <= 0 && spd < CONFIG.stallSpd) {
+    wipeout('STALLED — keep your speed up!');
+    return;
+  }
 
   p.x += p.vx * dt;
   p.y += p.vy * dt;
@@ -651,6 +673,8 @@ function update(dt) {
     hudWave.innerHTML = player.ride && player.rideT > 0
       ? Math.floor(player.waveScore) + '<small>×' + player.mult.toFixed(1) + '</small>'
       : '–';
+    hudBatt.innerHTML = Math.ceil(player.batt) + '<small>s</small>';
+    hudBatt.style.color = player.batt <= 10 ? '#ff8a7a' : '';
   }
 }
 
@@ -741,7 +765,7 @@ function drawSkyAndSea() {
 
 // world-space crest height at a given x for this wave (px, pre-projection)
 function crestHeightWorld(w, x) {
-  const base = 22 + w.energy * 84;              // swell builds as it approaches
+  const base = 30 + w.energy * 118;             // solid swell — builds as it approaches
   let shape;
   if (w.broken && x >= w.peelX) {
     // whitewater mound behind the peel — lower, choppy, decays toward the point
@@ -763,7 +787,7 @@ function drawWave(w) {
 
   const sxOf = wx => W / 2 + (wx - eyeX) * s;
   const wxOf = sx => eyeX + (sx - W / 2) / s;
-  const liftAt = wx => Math.max(2, Math.min(crestHeightWorld(w, wx) * VEX * s * 0.85, H * 0.17));
+  const liftAt = wx => Math.max(2, Math.min(crestHeightWorld(w, wx) * VEX * s * 0.85, H * 0.22));
 
   const step = 12;
   const crest = [];   // [sx, crestY, wx, lift]
@@ -964,10 +988,70 @@ function drawReefTip() {
   }
 }
 
+// the cheer squad on the point — they go off and hold up the score after every wave
+function drawSquad() {
+  const active = cheer && tGlobal < cheer.until;
+  const digits = active ? String(Math.min(9999, cheer.pts)) : '';
+  const n = 4;
+  for (let i = 0; i < n; i++) {
+    const yy = ROCK_TIP_Y + 150 + i * 210;
+    const xx = rockEdgeX(yy) + 90 + (i % 2) * 34;
+    const p = project(xx, yy);
+    if (p.x < -40 || p.x > W + 60 || p.y < HOR()) continue;
+    const s = Math.max(0.7, p.s * 3.2);
+    const jump = active ? Math.abs(Math.sin(tGlobal * 6 + i * 1.3)) * 6 * s : 0;
+    const by = p.y - jump;
+    // legs + body
+    ctx.strokeStyle = '#2b2b2b';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.2, 2.2 * s);
+    ctx.beginPath();
+    ctx.moveTo(p.x - 3 * s, by); ctx.lineTo(p.x, by - 6 * s);
+    ctx.moveTo(p.x + 3 * s, by); ctx.lineTo(p.x, by - 6 * s);
+    ctx.moveTo(p.x, by - 6 * s); ctx.lineTo(p.x, by - 14 * s);
+    ctx.stroke();
+    // yellow team tee
+    ctx.strokeStyle = '#ffd200';
+    ctx.lineWidth = Math.max(1.4, 2.8 * s);
+    ctx.beginPath(); ctx.moveTo(p.x, by - 8 * s); ctx.lineTo(p.x, by - 13 * s); ctx.stroke();
+    // arms: pumping when cheering, relaxed otherwise
+    ctx.strokeStyle = '#2b2b2b';
+    ctx.lineWidth = Math.max(1.1, 1.9 * s);
+    ctx.beginPath();
+    if (active) {
+      const wv = Math.sin(tGlobal * 8 + i) * 2 * s;
+      ctx.moveTo(p.x, by - 12 * s); ctx.lineTo(p.x - 5 * s, by - 19 * s + wv);
+      ctx.moveTo(p.x, by - 12 * s); ctx.lineTo(p.x + 5 * s, by - 19 * s - wv);
+    } else {
+      ctx.moveTo(p.x, by - 12 * s); ctx.lineTo(p.x - 5 * s, by - 8 * s);
+      ctx.moveTo(p.x, by - 12 * s); ctx.lineTo(p.x + 5 * s, by - 8 * s);
+    }
+    ctx.stroke();
+    // head
+    ctx.fillStyle = '#2a1f16';
+    ctx.beginPath(); ctx.arc(p.x, by - 17 * s, 3.2 * s, 0, Math.PI * 2); ctx.fill();
+    // score card held overhead — the squad spells out the wave's points
+    if (active) {
+      const card = digits[i - (n - digits.length)];
+      const cw = 14 * s, ch = 16 * s, cy = by - 31 * s;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(p.x - cw / 2, cy - ch / 2, cw, ch);
+      ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 1;
+      ctx.strokeRect(p.x - cw / 2, cy - ch / 2, cw, ch);
+      ctx.fillStyle = '#111';
+      ctx.font = '800 ' + Math.max(8, Math.round(10 * s)) + 'px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(card === undefined ? '★' : card, p.x, cy + 0.5 * s);
+      ctx.textBaseline = 'alphabetic';
+    }
+  }
+}
+
 function drawPlayer() {
   const p = player;
   const pr = project(p.x, p.y);
-  const s = Math.max(pr.s * 2.3, 0.55);        // sprite scale (oversized for readability)
+  const s = Math.max(pr.s * 2.6, 0.55);        // sprite scale (oversized for readability)
 
   // the wave is 3-dimensional: riding the face lifts you up the wall.
   // dy=0 is the crest (top of the face), dy=130 the trough — elevate accordingly.
@@ -976,7 +1060,7 @@ function drawPlayer() {
     const dy = p.y - w.y;
     if (dy > -60 && dy < 150) {
       const sw = FL() / Math.max(eyeY - w.y, 150);
-      const lift = Math.max(2, Math.min(crestHeightWorld(w, p.x) * VEX * sw * 0.85, H * 0.17));
+      const lift = Math.max(2, Math.min(crestHeightWorld(w, p.x) * VEX * sw * 0.85, H * 0.22));
       const u = Math.max(0, Math.min(1, 1 - dy / 140));
       faceLift = lift * u * 0.95;
       break;
@@ -1048,10 +1132,10 @@ function drawPlayer() {
   ctx.save();
   ctx.translate(sx, sy - fly);   // board + rider ride ABOVE the surface on the foil
 
-  // board — pointed NOSE toward travel, squared tail (unmistakable direction)
+  // board — BLACK deck, YELLOW race stripe; pointed nose toward travel
   ctx.save();
   ctx.rotate(psi);
-  ctx.fillStyle = '#f4f8fa';
+  ctx.fillStyle = '#161616';
   ctx.beginPath();
   ctx.moveTo(24 * s, 0);                                  // nose tip
   ctx.quadraticCurveTo(12 * s, -6.5 * s, -13 * s, -5.5 * s);
@@ -1060,15 +1144,15 @@ function drawPlayer() {
   ctx.quadraticCurveTo(12 * s, 6.5 * s, 24 * s, 0);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = 'rgba(8,60,84,.4)';
-  ctx.lineWidth = Math.max(1, 1.1 * s);
+  ctx.strokeStyle = 'rgba(255,210,0,.55)';
+  ctx.lineWidth = Math.max(1, 1.2 * s);
   ctx.stroke();
-  ctx.strokeStyle = '#22d3ee';
-  ctx.lineWidth = Math.max(1, 2 * s);
+  ctx.strokeStyle = '#ffd200';
+  ctx.lineWidth = Math.max(1.2, 2.4 * s);
   ctx.beginPath(); ctx.moveTo(-16 * s, 0); ctx.lineTo(18 * s, 0); ctx.stroke();
-  // cyan nose flash
-  ctx.fillStyle = '#22d3ee';
-  ctx.beginPath(); ctx.arc(19 * s, 0, 2.4 * s, 0, Math.PI * 2); ctx.fill();
+  // yellow nose flash
+  ctx.fillStyle = '#ffd200';
+  ctx.beginPath(); ctx.arc(19 * s, 0, 2.6 * s, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
   // rider — surf stance facing the direction of travel: feet along the board,
@@ -1141,6 +1225,7 @@ function draw() {
   for (const w of near) drawWave(w);
 
   drawReefTip();
+  drawSquad();
 
   // takeoff marker — where to motor back to for the next one
   if (state === 'run' && !player.ride && player.tumble <= 0) {
@@ -1187,6 +1272,7 @@ window.__dbg = () => ({
   waves: waves.map(w => ({ y: Math.round(w.y), breakY: Math.round(w.breakY), broken: w.broken,
     closing: w.closing, energy: +w.energy.toFixed(2), peelX: Math.round(w.peelX) })),
   ride: !!player.ride, waveScore: Math.round(player.waveScore), score: Math.round(score),
+  batt: +player.batt.toFixed(1), spd: Math.round(Math.hypot(player.vx, player.vy)),
   zoom: +zoomK.toFixed(2), eyeX: Math.round(eyeX),
   screenX: Math.round(project(player.x, player.y).x), W
 });
