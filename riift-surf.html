@@ -1,0 +1,1105 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>RIIFT SURF — Point Break</title>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #7ec8e8; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  #stage { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  .caps { text-transform: uppercase; letter-spacing: 0.16em; }
+  .caps-wide { text-transform: uppercase; letter-spacing: 0.22em; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; }
+  #brand { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 18px; display: flex; align-items: center; gap: 10px;
+           background: rgba(6, 32, 46, .5); padding: 8px 14px; border-radius: 12px; backdrop-filter: blur(4px); }
+  #brand img { height: 18px; display: block; }
+  #brand .tag { font-size: 9px; color: #7ceefc; font-weight: 700; margin-top: 2px; }
+
+  #stats { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 18px; display: flex; gap: 10px; }
+  .chip { background: rgba(6, 32, 46, .5); border-radius: 12px; padding: 7px 14px 8px; text-align: right; backdrop-filter: blur(4px); }
+  .chip .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.05; color: #fff; }
+  .chip .v small { font-size: 11px; font-weight: 600; color: #9fd9e8; margin-left: 1px; }
+  .chip .k { font-size: 8px; font-weight: 700; color: #9fd9e8; margin-top: 2px; }
+  .chip.score .v { color: #7ceefc; }
+
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+             text-align: center; color: #fff; pointer-events: none; padding: 24px;
+             background: radial-gradient(ellipse at 50% 40%, rgba(4,28,42,.45), rgba(4,28,42,.72)); }
+  #overlay.hidden { display: none; }
+  #overlay img { height: clamp(26px, 5vw, 40px); margin-bottom: 16px; }
+  #overlay h1 { font-size: clamp(40px, 10vw, 84px); font-weight: 800; letter-spacing: 0.08em; margin: 0 0 6px; color: #fff;
+                text-shadow: 0 2px 30px rgba(6,40,60,.6); }
+  #overlay h1 .glow { color: #7ceefc; }
+  #overlay .sub { font-size: 11px; font-weight: 700; color: #a8e6f2; margin-bottom: 26px; }
+  #overlay .rule { width: 46px; height: 2px; background: #7ceefc; margin: 0 auto 24px; }
+  #overlay .howto { font-size: 13.5px; line-height: 2.0; color: #d7f1f7; max-width: 46ch; }
+  #overlay .howto b { color: #fff; font-weight: 800; }
+  #overlay .howto .key { display: inline-block; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.35);
+                         border-radius: 6px; padding: 1px 8px; font-size: 11px; font-weight: 700; margin: 0 2px; }
+  #overlay .cta { margin-top: 30px; font-size: 12px; font-weight: 800; color: #06222f; background: #7ceefc;
+                  padding: 13px 30px; border-radius: 999px; box-shadow: 0 4px 28px rgba(30,150,190,.55); }
+
+  #touchpad { position: fixed; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom));
+              display: none; justify-content: center; gap: 14px; pointer-events: none; }
+  #touchpad.on { display: flex; }
+  .tbtn { pointer-events: auto; width: 74px; height: 74px; border-radius: 50%; background: rgba(6, 32, 46, .45);
+          border: 1.5px solid rgba(255,255,255,.5); color: #fff; font-size: 24px; font-weight: 800;
+          display: flex; align-items: center; justify-content: center; touch-action: none;
+          user-select: none; -webkit-user-select: none; backdrop-filter: blur(4px); }
+  .tbtn.motor { width: 108px; border-radius: 999px; font-size: 12px; letter-spacing: .14em; color: #7ceefc; }
+  .tbtn:active, .tbtn.held { background: rgba(124, 238, 252, .35); }
+
+  @media (max-width: 600px) {
+    .chip .v { font-size: 17px; }
+    .chip { padding: 6px 10px 7px; }
+    #stats { gap: 6px; }
+    #brand .tag { display: none; }
+  }
+</style>
+
+<div id="stage"><canvas id="cv"></canvas></div>
+
+<div id="hud">
+  <div id="brand">
+    <img id="brandImg" alt="RIIFT">
+    <div class="tag caps-wide" id="locTag">Surf</div>
+  </div>
+  <div id="stats">
+    <div class="chip"><div class="v" id="hudWave">–</div><div class="k caps">Wave</div></div>
+    <div class="chip score"><div class="v" id="hudScore">0</div><div class="k caps">Score</div></div>
+    <div class="chip"><div class="v" id="hudBest">0</div><div class="k caps">Best wave</div></div>
+  </div>
+</div>
+
+<div id="touchpad">
+  <div class="tbtn" id="btnL">&#9664;</div>
+  <div class="tbtn motor caps" id="btnM">Motor</div>
+  <div class="tbtn" id="btnR">&#9654;</div>
+</div>
+
+<div id="overlay">
+  <img id="ovLogo" alt="RIIFT">
+  <h1>SU<span class="glow">R</span>F</h1>
+  <div class="sub caps-wide" id="ovSub">Wategos &middot; Byron Bay</div>
+  <div class="rule"></div>
+  <div class="howto">
+    <span class="key">&#9664;</span><span class="key">&#9654;</span> steer &nbsp;&middot;&nbsp; <span class="key">SPACE</span> motor &nbsp;&middot;&nbsp; <span class="key">R</span> restart<br>
+    Hold <b>SPACE</b> to motor up onto the foil, arc around 180&deg;<br>
+    and catch the <b>right-hander</b> wrapping off Cape Byron.<br>
+    <b>Carve up &amp; down the face</b> for speed as it peels left &mdash;<br>
+    stay near the <b>pocket</b> for the multiplier. Kick over the<br>
+    back before the closeout, then motor back for the next one.
+  </div>
+  <div class="cta caps" id="ovCta">Press any key / tap to surf</div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+const LOGO = 'data:image/png;base64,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';
+document.getElementById('brandImg').src = LOGO;
+document.getElementById('ovLogo').src = LOGO;
+
+// stamp the current location into the UI (swap CONFIG.location to relocate)
+function applyLocationLabels() {
+  document.getElementById('locTag').textContent = LOC.name;
+  document.getElementById('ovSub').textContent = LOC.name + ' · ' + LOC.region;
+}
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const hudWave = document.getElementById('hudWave');
+const hudScore = document.getElementById('hudScore');
+const hudBest = document.getElementById('hudBest');
+const overlay = document.getElementById('overlay');
+
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- persistence ----------
+let bestWave = 0;
+try { bestWave = +localStorage.getItem('riift-surf-bestwave') || 0; } catch (e) {}
+function saveBest() { try { localStorage.setItem('riift-surf-bestwave', String(Math.floor(bestWave))); } catch (e) {} }
+hudBest.textContent = Math.floor(bestWave);
+
+// ---------- audio ----------
+let AC = null;
+function audio() {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function tone(f0, f1, dur, vol, type) {
+  if (!AC) return;
+  const t = AC.currentTime;
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type || 'triangle';
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.6);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(AC.destination);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function splash() {
+  if (!AC) return;
+  const t = AC.currentTime, n = AC.sampleRate * 0.4;
+  const buf = AC.createBuffer(1, n, AC.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2);
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  f.type = 'lowpass'; f.frequency.value = 700; g.gain.value = 0.35;
+  s.buffer = buf; s.connect(f).connect(g).connect(AC.destination); s.start(t);
+}
+
+// ---------- tuneable parameters ----------
+// The session loop is paced by three numbers — tweak freely:
+const CONFIG = {
+  location: 'wategos',
+  wavePeriodSec: 10,   // a new wave rolls through every N seconds (the swell interval)
+  rideSec: 9,          // how many seconds the wall peels before it closes out
+  motorBackSec: 10,    // rough time to motor from a pull-off back to the takeoff
+  turnRate: 2.15,      // steering rate (rad/s) — quick enough to carve, still stable
+};
+
+// ---------- locations (swappable; today: Wategos, Byron Bay) ----------
+const LOCATIONS = {
+  wategos: {
+    name: 'Wategos', region: 'Byron Bay',
+    sky: ['#8ecff0', '#c7ebf8', '#eaf8fc'],
+    sea: ['#0c5b93', '#1385ba', '#2fb4da', '#93e2ed'],   // deep → turquoise shallows
+    sand: ['#e4d09a', '#f2e7c1'],
+    hills: '#3f6b3a', hillsFar: '#5c8a52',               // vegetated Cape Byron
+    lighthouse: true,
+    hand: 'right',       // right-hander: point on screen-right, peels toward screen-left
+    peelTaper: 1700,     // how far down the line the open face stays rideable (world-x)
+    peelSpd: 66,         // how fast the pocket runs down the line (px/s)
+  },
+};
+let LOC = LOCATIONS[CONFIG.location];
+
+// ---------- world constants ----------
+const PXM = 30;                 // px per meter
+const SHORE_Y = 4000;           // world y of the waterline (y grows shoreward)
+const POINT_X = 0;              // the point/headland
+// A RIGHT-hander (Byron style): viewed from the land the point sits on the
+// RIGHT and the wave peels toward screen-LEFT. PEEL is the peel direction in x.
+const PEEL = -1;
+const ROCK_TIP_Y = 2620;        // how far seaward the headland reaches
+const BREAK_Y = SHORE_Y - 1180; // where waves stand up and start to break
+const WAVE_SPEED = 150;         // shoreward drift of the swell (px/s) — tuned for catchability
+// a swell appears motorBackSec before it breaks, so you always get that long to
+// kick out of the last one and motor back to the takeoff for the next.
+const SPAWN_Y = Math.max(300, BREAK_Y - WAVE_SPEED * CONFIG.motorBackSec);
+const TAKEOFF_X = POINT_X + PEEL * 150;  // where you sit to catch it, just off the point
+const TURN_RATE = CONFIG.turnRate;
+const MOTOR_ACC = 300;
+const MAX_SPD = 300, MAX_SPD_WAVE = 420;
+const WAVE_PUSH = 230;          // down-the-line thrust the wave gives you
+
+// ---------- projection (high drone over the beach looking out to sea) ----------
+const EYE_D = 540;              // eye sits this far shoreward of the waterline (higher/further back)
+const eyeY = SHORE_Y + EYE_D;
+const HOR = () => H * 0.26;     // horizon height
+let zoomK = 1;                  // dynamic zoom-out so the rider can never leave the frame
+const FLBASE = () => Math.max(500, W * 0.6);       // zoomed-out lateral focal
+const FL = () => FLBASE() * zoomK;
+const FV = () => (H * 0.97 - HOR()) * EYE_D;       // vertical focal → waterline at 0.97H
+const VEX = 2.9;                // vertical exaggeration of wave faces
+const POINT_FRAC = 0.72;        // keep the point pinned this far from the left edge (right side)
+
+// Camera: the point is pinned at POINT_FRAC by default; riding down the line
+// pans the frame with you (point stays on screen while riding). If pan alone
+// can't keep the rider in frame, the camera ZOOMS OUT until it can — the
+// foiler can never surf off the screen.
+let eyeX = 0, eyeInit = false;
+function frameCamera(dt) {
+  const sRef = FL() / Math.max(eyeY - BREAK_Y, 150);
+  const anchor = POINT_X + (0.5 - POINT_FRAC) * W / sRef;        // default framing
+  const panLimit = POINT_X - (0.97 - 0.5) * W / sRef;            // point at 97% width, no further
+  const follow = player.x + 0.12 * W / sRef;                     // keep the rider ~left-of-centre
+  const target = player.ride
+    ? Math.max(panLimit, Math.min(anchor, follow))
+    : Math.min(anchor, follow);
+  if (!eyeInit) { eyeX = target; eyeInit = true; }
+  eyeX += (target - eyeX) * Math.min(1, 3 * (dt || 1));
+
+  // zoom out if the rider is nearing the frame edge; ease back in when clear
+  const dP = Math.max(eyeY - player.y, 150);
+  const offAt1 = Math.abs(player.x - eyeX) * FLBASE() / dP;      // screen offset at zoom 1
+  const fit = offAt1 > 1 ? Math.min(1, (0.4 * W) / offAt1) : 1;
+  zoomK += (Math.max(0.45, fit) - zoomK) * Math.min(1, 2.6 * (dt || 1));
+}
+
+function project(x, y) {
+  const d = Math.max(eyeY - y, 150);
+  return { x: W / 2 + (x - eyeX) * FL() / d, y: HOR() + FV() / d, s: FL() / d, d };
+}
+
+// ---------- state ----------
+let state = 'menu';             // menu | run
+let tGlobal = 0;
+const player = {
+  x: TAKEOFF_X - 60, y: BREAK_Y + 300,   // resting in the flat water inside the takeoff
+  vx: 0, vy: 0,
+  h: 0,                         // facing out to sea: motor up, arc 180°, catch one
+  tumble: 0, safe: 0,
+  ride: null,
+  waveScore: 0, rideT: 0, mult: 1,
+  combo: 0
+};
+let score = 0;
+let waves = [], particles = [], trail = [], toasts = [];
+let waveTimer = 2.5, waveId = 0;
+
+// R — restart the session from the flat water
+function resetSession() {
+  Object.assign(player, {
+    x: TAKEOFF_X - 60, y: BREAK_Y + 300, vx: 0, vy: 0, h: 0,
+    tumble: 0, safe: 0, ride: null, waveScore: 0, rideT: 0, mult: 1, combo: 0
+  });
+  score = 0;
+  waves = []; particles = []; trail = []; toasts = [];
+  waveTimer = 3;
+  spawnWave(); waves[0].y = BREAK_Y - 500;   // first set already on its way
+  hudScore.textContent = '0';
+  hudWave.textContent = '–';
+  toast('RESTARTED', '#7ceefc');
+}
+
+const keys = { left: false, right: false, motor: false };
+
+// ---------- waves ----------
+// Point break with a PROGRESSIVE lifecycle. Each wave carries a continuous
+// `energy` (swell building as it approaches) and a peel line `peelX` that
+// starts at the point and travels right. Left of peelX = whitewater; right of
+// it = the open (foilable) face — steepest at the pocket, mellowing down the line.
+const BUILD_DIST = 1100;        // over how many world-units the swell ramps up
+
+function spawnWave() {
+  waves.push({
+    id: ++waveId,
+    y: SPAWN_Y + (Math.random() - 0.5) * 60,
+    speed: WAVE_SPEED,
+    breakY: BREAK_Y + (Math.random() - 0.5) * 120,
+    breakT: 0,                  // tGlobal when it broke (drives the timed closeout)
+    energy: 0,                  // 0..1 swell height, ramps toward the break
+    broken: false, closing: false, gone: false,
+    peelX: POINT_X, peelSpd: LOC.peelSpd * (0.95 + Math.random() * 0.1),
+    seed: Math.random() * 1000
+  });
+}
+
+// how rideable the open face is at world-x (0 = flat water, 1 = vertical pocket)
+function faceSteep(w, x) {
+  if (x > POINT_X + 40) return 0;                       // behind the point / headland
+  const along = Math.max(0, Math.min(1, ((POINT_X + 220) - x) / 420));
+  if (w.broken) {
+    if (x >= w.peelX) return 0;                         // that's whitewater, not a face
+    const dxp = w.peelX - x;                            // distance down the line from the pocket
+    return along * Math.max(0.1, 1 - dxp / LOC.peelTaper);   // pocket → shoulder taper
+  }
+  return along * w.energy * 0.9;                        // unbroken but steepening swell
+}
+
+function whitewaterAt(w, x) {
+  return w.broken && x < POINT_X + 30 && x > w.peelX;
+}
+function pocketDist(w, x) {
+  return w.broken ? Math.abs(x - w.peelX) : 1e9;
+}
+
+function updateWaves(dt) {
+  waveTimer -= dt;
+  if (waveTimer <= 0) { spawnWave(); waveTimer = CONFIG.wavePeriodSec; }
+
+  for (const w of waves) {
+    w.y += w.speed * dt;
+    w.energy = Math.max(0, Math.min(1, (w.y - (w.breakY - BUILD_DIST)) / BUILD_DIST));
+
+    if (!w.broken && w.y >= w.breakY) {
+      w.broken = true;
+      w.breakT = tGlobal;
+      w.peelX = POINT_X;
+    }
+    if (w.broken) {
+      // it peels for rideSec seconds, then the section shuts down (closeout)
+      if (!w.closing && tGlobal - w.breakT > CONFIG.rideSec) {
+        w.closing = true;
+        toast('CLOSING OUT!', '#ffd66b', w.y);
+      }
+      w.peelX += PEEL * (w.closing ? w.peelSpd * 6 : w.peelSpd) * dt;
+    }
+    if (w.y > SHORE_Y - 120) w.gone = true;
+  }
+  waves = waves.filter(w => !w.gone || w === player.ride);
+}
+
+// ---------- toasts ----------
+function toast(text, color, worldY) {
+  toasts.push({ text, color: color || '#fff', t: 0, life: 1.7, y: worldY == null ? player.y : worldY, x: player.x });
+}
+
+// ---------- scoring ----------
+function bankWave(clean) {
+  if (!player.ride || player.waveScore <= 0) { player.ride = null; return; }
+  let pts = player.waveScore;
+  let msg = '+' + Math.floor(pts);
+  if (clean) {
+    player.combo = Math.min(player.combo + 1, 5);
+    const bonus = Math.floor(pts * 0.25 * player.combo);
+    pts += bonus;
+    msg = 'CLEAN EXIT  +' + Math.floor(pts) + (player.combo > 1 ? '  (combo ×' + player.combo + ')' : '');
+    tone(520, 1040, 0.3, 0.14);
+  } else {
+    tone(420, 640, 0.25, 0.1);
+  }
+  score += pts;
+  if (player.waveScore > bestWave) { bestWave = player.waveScore; saveBest(); hudBest.textContent = Math.floor(bestWave); }
+  toast(msg, '#7ceefc');
+  player.ride = null; player.waveScore = 0; player.rideT = 0;
+}
+
+function wipeout() {
+  player.tumble = 1.4; player.safe = 2.4;
+  player.combo = 0;
+  const lost = Math.floor(player.waveScore);
+  player.ride = null; player.waveScore = 0; player.rideT = 0;
+  splash();
+  toast(lost > 0 ? 'WIPEOUT  –' + lost + ' lost' : 'WIPEOUT', '#ff8a7a');
+  for (let i = 0; i < (RM ? 12 : 34); i++) {
+    particles.push({
+      x: player.x + (Math.random() - 0.5) * 30, y: player.y + (Math.random() - 0.5) * 30,
+      vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.5) * 260,
+      r: 2 + Math.random() * 4, life: 0.5 + Math.random() * 0.6, t: 0
+    });
+  }
+  player.vx *= 0.2; player.vy = Math.max(player.vy, 135);
+}
+
+// ---------- input ----------
+function anyStart() {
+  audio();
+  if (state === 'menu') { state = 'run'; overlay.classList.add('hidden'); }
+}
+addEventListener('keydown', e => {
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD'].includes(e.code)) e.preventDefault();
+  anyStart();
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+  if (e.code === 'Space' || e.code === 'ArrowUp') keys.motor = true;
+  if (e.code === 'KeyR' && state === 'run') resetSession();
+});
+addEventListener('keyup', e => {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+  if (e.code === 'Space' || e.code === 'ArrowUp') keys.motor = false;
+});
+addEventListener('blur', () => { keys.left = keys.right = keys.motor = false; });
+document.getElementById('stage').addEventListener('pointerdown', anyStart);
+
+const touchpad = document.getElementById('touchpad');
+if (matchMedia('(pointer: coarse)').matches) touchpad.classList.add('on');
+function bindBtn(id, key) {
+  const el = document.getElementById(id);
+  const on = e => { e.preventDefault(); anyStart(); keys[key] = true; el.classList.add('held'); };
+  const off = e => { e.preventDefault(); keys[key] = false; el.classList.remove('held'); };
+  el.addEventListener('pointerdown', on);
+  el.addEventListener('pointerup', off);
+  el.addEventListener('pointercancel', off);
+  el.addEventListener('pointerleave', off);
+}
+bindBtn('btnL', 'left');
+bindBtn('btnR', 'right');
+bindBtn('btnM', 'motor');
+
+// ---------- player physics — carve the face like a snowboarder ----------
+function updatePlayer(dt) {
+  const p = player;
+  p.safe = Math.max(0, p.safe - dt);
+
+  if (p.tumble > 0) {
+    p.tumble -= dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vx *= Math.exp(-1.5 * dt); p.vy *= Math.exp(-1.5 * dt);
+    return;
+  }
+
+  if (keys.left) p.h -= TURN_RATE * dt;
+  if (keys.right) p.h += TURN_RATE * dt;
+
+  const hx = Math.sin(p.h), hy = -Math.cos(p.h);
+
+  if (keys.motor && state === 'run') {
+    p.vx += hx * MOTOR_ACC * dt;
+    p.vy += hy * MOTOR_ACC * dt;
+    if (!RM && Math.random() < dt * 50) {
+      particles.push({
+        x: p.x - hx * 26, y: p.y - hy * 26,
+        vx: -hx * 90 + (Math.random() - 0.5) * 60, vy: -hy * 90 + (Math.random() - 0.5) * 60,
+        r: 1.5 + Math.random() * 2.5, life: 0.4 + Math.random() * 0.35, t: 0
+      });
+    }
+  }
+
+  let face = null;
+  for (const w of waves) {
+    const dy = p.y - w.y;
+    if (dy > -60 && dy < 150) { face = w; break; }
+  }
+  const steep = face ? faceSteep(face, p.x) : 0;
+  const onFace = face && steep > 0.12;
+
+  if (onFace) {
+    // 3D face model (carve it like a snowboard slope):
+    //  · dy is your STATION on the face: 0 = at the crest, +130 = down in the trough.
+    //    A position servo holds you ON the face, in front of the wave — you only
+    //    leave it by kicking over the back (sustained seaward heading / motor)
+    //    or when the closeout mows you down.
+    //  · heading trims that station up/down (climb to the lip, drop for speed)
+    //    and draws your line along the wall.
+    const dy = p.y - face.y;
+    const targetDy = Math.max(-80, Math.min(130, 70 + hy * 150));
+    const lock = keys.motor ? 0.9 : 4.5;
+    const targetVy = face.speed + Math.max(-200, Math.min(200, (targetDy - dy) * 2.4));
+    p.vy += (targetVy - p.vy) * Math.min(1, lock * dt);
+
+    // the wave's vertical energy: steeper section = more drive down the line,
+    // and dropping down the face converts height into speed
+    p.vx += PEEL * WAVE_PUSH * (0.4 + 0.9 * steep) * dt;
+    p.vx += PEEL * Math.max(0, hy) * 260 * dt;
+    // steer the line: vx eases toward heading-x (turn to carve / cut back)
+    const spd = Math.hypot(p.vx, p.vy);
+    p.vx += (hx * spd - p.vx) * Math.min(1, 3.4 * dt);
+
+    if (p.safe <= 0) {
+      if (whitewaterAt(face, p.x) && !keys.motor) { wipeout(); return; }  // motor punches through
+      if (steep > 0.22) {
+        if (p.ride !== face) {
+          if (p.ride) bankWave(false);
+          p.ride = face; p.waveScore = 0; p.rideT = 0;
+          tone(330, 520, 0.18, 0.08);
+          toast(face.broken ? 'DROP IN!' : 'GLIDING!', '#fff');
+        }
+        p.rideT += dt;
+        const pk = face.broken ? Math.max(1, Math.min(5, 5 - pocketDist(face, p.x) / 95))
+                               : 1 + steep * 2.2;
+        p.mult = pk;
+        p.waveScore += 15 * p.mult * dt;
+        // spray off a hard carve
+        if ((keys.left || keys.right) && spd > 150 && !RM && Math.random() < dt * 42) {
+          for (let i = 0; i < 2; i++) particles.push({
+            x: p.x - hx * 16, y: p.y - hy * 16,
+            vx: -hx * 120 + (Math.random() - 0.5) * 140, vy: -hy * 120 + (Math.random() - 0.5) * 90,
+            r: 1.5 + Math.random() * 2.5, life: 0.35 + Math.random() * 0.3, t: 0
+          });
+        }
+      }
+    }
+  } else {
+    // flat water / paddling out — heading-driven, no wave help
+    const spd = Math.hypot(p.vx, p.vy);
+    if (spd > 1) {
+      const k = Math.min(1, 2.6 * dt);
+      p.vx += (hx * spd - p.vx) * k;
+      p.vy += (hy * spd - p.vy) * k;
+    }
+    if (p.ride && p.y < p.ride.y - 55) bankWave(true);   // kicked out over the back
+  }
+
+  if (p.ride && (p.ride.gone || p.ride.y > SHORE_Y - 140)) bankWave(false);
+
+  if (!onFace && p.safe <= 0 && !keys.motor) {
+    for (const w of waves) {
+      const dy = p.y - w.y;
+      if (w.broken && dy > -52 && dy < 96 && whitewaterAt(w, p.x)) { wipeout(); return; }
+    }
+  }
+  const dragK = onFace ? 0.3 : 0.55;
+  p.vx *= Math.exp(-dragK * dt);
+  p.vy *= Math.exp(-dragK * dt);
+  const cap = onFace ? MAX_SPD_WAVE : MAX_SPD;
+  const spd = Math.hypot(p.vx, p.vy);
+  if (spd > cap) { p.vx *= cap / spd; p.vy *= cap / spd; }
+
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+
+  // the headland rocks — soft push-off, no penalty
+  if (p.y > ROCK_TIP_Y - 20 && p.x > POINT_X - 70) {
+    p.x = POINT_X - 70;
+    if (p.vx > 0) p.vx = -40;
+  }
+  // beach — run aground softly
+  if (p.y > SHORE_Y - 90) {
+    p.y = SHORE_Y - 90;
+    if (p.vy > 0) p.vy = -40;
+    if (p.ride) bankWave(false);
+  }
+  if (p.y < SPAWN_Y - 60) { p.y = SPAWN_Y - 60; p.vy = Math.max(p.vy, 0); }
+
+  if (spd > 50 && Math.random() < dt * 40) {
+    trail.push({ x: p.x - hx * 20, y: p.y - hy * 20, t: 0, life: 1.3, r: 2 + spd / 140 });
+  }
+}
+
+// ---------- update ----------
+function update(dt) {
+  tGlobal += dt;
+
+  if (state === 'menu') {
+    player.y += Math.sin(tGlobal * 0.5) * 6 * dt;
+  }
+
+  updateWaves(dt);
+  if (state === 'run') updatePlayer(dt);
+
+  frameCamera(dt);   // point stays framed; pans with you on long rides
+
+  for (const p of particles) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  particles = particles.filter(p => p.t < p.life);
+  for (const tr of trail) tr.t += dt;
+  trail = trail.filter(tr => tr.t < tr.life);
+  for (const to of toasts) to.t += dt;
+  toasts = toasts.filter(to => to.t < to.life);
+
+  if (state === 'run') {
+    hudScore.textContent = Math.floor(score);
+    hudWave.innerHTML = player.ride && player.rideT > 0
+      ? Math.floor(player.waveScore) + '<small>×' + player.mult.toFixed(1) + '</small>'
+      : '–';
+  }
+}
+
+// deterministic hash for texture
+function hash(i, j) {
+  let h = (i * 374761393 + j * 668265263) | 0;
+  h = (h ^ (h >> 13)) * 1274126177 | 0;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
+}
+
+// ---------- draw ----------
+function drawSkyAndSea() {
+  const hor = HOR();
+
+  // sky
+  let g = ctx.createLinearGradient(0, 0, 0, hor);
+  g.addColorStop(0, LOC.sky[0]);
+  g.addColorStop(0.75, LOC.sky[1]);
+  g.addColorStop(1, LOC.sky[2]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, hor + 1);
+
+  // sun glare top right
+  const sg = ctx.createRadialGradient(W * 0.82, hor * 0.25, 10, W * 0.82, hor * 0.25, hor * 1.1);
+  sg.addColorStop(0, 'rgba(255,252,235,.9)');
+  sg.addColorStop(0.25, 'rgba(255,250,225,.25)');
+  sg.addColorStop(1, 'rgba(255,250,225,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, W, hor);
+
+  // clouds
+  ctx.fillStyle = 'rgba(255,255,255,.75)';
+  for (let i = 0; i < 3; i++) {
+    const cx = ((i * 610 + tGlobal * (6 + i * 2)) % (W + 360)) - 180;
+    const cy = hor * (0.24 + i * 0.16);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 58 + i * 16, 11 + i * 3, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 38, cy - 8, 34, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx - 42, cy - 5, 30, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // sea: deep at horizon -> turquoise at shore
+  const wl = H * 0.97;
+  g = ctx.createLinearGradient(0, hor, 0, wl);
+  g.addColorStop(0, LOC.sea[0]);
+  g.addColorStop(0.35, LOC.sea[1]);
+  g.addColorStop(0.75, LOC.sea[2]);
+  g.addColorStop(1, LOC.sea[3]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, hor, W, wl - hor + 2);
+
+  // horizon haze line
+  ctx.fillStyle = 'rgba(230,247,252,.55)';
+  ctx.fillRect(0, hor - 1, W, 2.5);
+
+  // sparkle rows (denser + larger near the bottom)
+  ctx.fillStyle = '#ffffff';
+  for (let r = 0; r < 16; r++) {
+    const fy = hor + (wl - hor) * Math.pow((r + 1) / 16, 1.6);
+    const n = 4 + r;
+    for (let i = 0; i < n; i++) {
+      const rx = hash(r * 31 + i, i * 7 + 1);
+      const x = ((rx * 1.7 * W + tGlobal * (4 + r)) % (W + 40)) - 20;
+      const tw = 0.5 + 0.5 * Math.sin(tGlobal * 2 + rx * 40);
+      ctx.globalAlpha = 0.06 + 0.12 * tw;
+      ctx.fillRect(x, fy, (1 + r * 0.22) * 1.3, 1 + r * 0.07);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // beach
+  g = ctx.createLinearGradient(0, wl, 0, H);
+  g.addColorStop(0, LOC.sand[0]);
+  g.addColorStop(1, LOC.sand[1]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, wl - 2, W, H - wl + 4);
+  // waterline foam
+  ctx.strokeStyle = 'rgba(255,255,255,.9)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  for (let x = 0; x <= W; x += 16) {
+    const yy = wl - 2 + 2.5 * Math.sin(x * 0.03 + tGlobal * 2);
+    x === 0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+  }
+  ctx.stroke();
+}
+
+// world-space crest height at a given x for this wave (px, pre-projection)
+function crestHeightWorld(w, x) {
+  const base = 22 + w.energy * 84;              // swell builds as it approaches
+  let shape;
+  if (w.broken && x >= w.peelX) {
+    // whitewater mound behind the peel — lower, choppy, decays toward the point
+    const back = Math.max(0, Math.min(1, (x - w.peelX) / 1000));
+    shape = (0.62 - 0.22 * back) + 0.07 * Math.sin(x * 0.05 + w.seed * 9 + tGlobal * 4);
+  } else {
+    // open face — tallest at the pocket, tapering to the shoulder
+    shape = 0.35 + faceSteep(w, x) * 0.85;
+  }
+  const along = Math.max(0, Math.min(1, ((POINT_X + 260) - x) / 460));  // fades at the point
+  return base * shape * along;
+}
+
+function drawWave(w) {
+  const pr = project(0, w.y);
+  if (pr.y < HOR() - 4 || pr.y > H + 90) return;
+  const s = pr.s;
+  const y0 = pr.y;
+
+  const sxOf = wx => W / 2 + (wx - eyeX) * s;
+  const wxOf = sx => eyeX + (sx - W / 2) / s;
+  const liftAt = wx => Math.max(2, Math.min(crestHeightWorld(w, wx) * VEX * s * 0.85, H * 0.17));
+
+  const step = 12;
+  const crest = [];   // [sx, crestY, wx, lift]
+  for (let sx = W + 24; sx >= -24; sx -= step) {
+    const wx = wxOf(sx);
+    const lift = liftAt(wx);
+    crest.push([sx, y0 - lift, wx, lift]);
+  }
+
+  // --- concave face: fill from crest down to the trough, with a lit inner wall
+  ctx.beginPath();
+  ctx.moveTo(crest[0][0], y0 + 3);
+  for (const [sx, cy] of crest) ctx.lineTo(sx, cy);
+  ctx.lineTo(crest[crest.length - 1][0], y0 + 3);
+  ctx.closePath();
+  const maxLift = Math.max(...crest.map(c => c[3]));
+  const fg = ctx.createLinearGradient(0, y0 - maxLift, 0, y0 + 4);
+  fg.addColorStop(0, 'rgba(224,248,251,.92)');    // sunlit crest
+  fg.addColorStop(0.16, 'rgba(120,214,234,.85)');
+  fg.addColorStop(0.55, 'rgba(34,150,196,.6)');   // concave shadow mid-face
+  fg.addColorStop(1, 'rgba(16,120,175,.05)');
+  ctx.fillStyle = fg;
+  ctx.fill();
+
+  // trough shadow the face casts on the flat water in front
+  ctx.fillStyle = 'rgba(10,66,104,.14)';
+  ctx.fillRect(0, y0, W, Math.max(2, maxLift * 0.2));
+
+  // --- lip highlight, thicker & brighter where the wave is steepest (the curl)
+  const closingGlow = w.closing && Math.sin(tGlobal * 10) > 0;
+  for (let i = 1; i < crest.length; i++) {
+    const [sx, cy, wx] = crest[i];
+    const [psx, pcy] = crest[i - 1];
+    const st = w.broken && wx >= w.peelX ? 0.2 : faceSteep(w, wx);
+    ctx.strokeStyle = closingGlow ? 'rgba(255,214,107,.95)'
+      : 'rgba(255,255,255,' + (0.35 + st * 0.6) + ')';
+    ctx.lineWidth = Math.max(1, (1.4 + st * 3) * s * 2);
+    ctx.beginPath();
+    ctx.moveTo(psx, pcy);
+    ctx.lineTo(sx, cy);
+    ctx.stroke();
+  }
+
+  // --- whitewater from the peel line back to the point (right side)
+  if (w.broken && w.peelX < POINT_X - 4) {
+    const a = Math.max(-24, sxOf(w.peelX));            // pocket end (left)
+    const b = Math.min(W + 24, sxOf(POINT_X + 50));    // point end (right)
+    if (b > a) {
+      const fh = liftAt(w.peelX + 20);
+      const fg2 = ctx.createLinearGradient(0, y0 - fh, 0, y0 + fh * 0.4);
+      fg2.addColorStop(0, 'rgba(255,255,255,.97)');
+      fg2.addColorStop(0.55, 'rgba(240,251,255,.85)');
+      fg2.addColorStop(1, 'rgba(232,249,255,0)');
+      ctx.fillStyle = fg2;
+      ctx.beginPath();
+      ctx.moveTo(b, y0 + fh * 0.35);
+      for (let sx = b; sx >= a; sx -= 11) {
+        const wx = wxOf(sx);
+        const top = y0 - liftAt(wx) * 0.92 + Math.sin(sx * 0.08 + w.seed * 9 + tGlobal * 4) * fh * 0.07;
+        ctx.lineTo(sx, top);
+      }
+      ctx.quadraticCurveTo(a - fh * 0.3, y0 - fh * 0.3, a, y0 + fh * 0.35);
+      ctx.closePath();
+      ctx.fill();
+
+      // tumbling foam texture
+      ctx.fillStyle = 'rgba(255,255,255,.95)';
+      const n = Math.min(34, Math.floor((b - a) / 26));
+      for (let i = 0; i < n; i++) {
+        const fx = a + ((i * 73.7 + w.seed * 100) % Math.max(b - a, 1));
+        const lh = liftAt(wxOf(fx));
+        const fy = y0 - lh * 0.35 + ((i * 37.3) % (lh * 0.7)) - lh * 0.18;
+        const fr = Math.max(1.2, (lh * 0.15) * (0.6 + hash(i, w.id) * 0.8));
+        ctx.beginPath(); ctx.arc(fx, fy, fr, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // curling pocket lip pitching over at the peel line
+      const px = sxOf(w.peelX);
+      if (px > -30 && px < W + 30) {
+        const fhp = liftAt(w.peelX);
+        ctx.fillStyle = 'rgba(255,255,255,.98)';
+        for (let i = 0; i < 6; i++) {
+          const fx = px + Math.sin(tGlobal * 8 + i * 1.9) * fhp * 0.1 + i * fhp * 0.05;
+          const fy = y0 - fhp * (0.92 - i * 0.15);
+          ctx.beginPath(); ctx.arc(fx, fy, Math.max(1, fhp * (0.2 - i * 0.022)), 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+  }
+
+  // --- offshore texture: faint groom lines on the unbroken shoulder for realism
+  if (w.energy > 0.2) {
+    ctx.strokeStyle = 'rgba(255,255,255,.10)';
+    ctx.lineWidth = 1;
+    for (let k = 1; k <= 2; k++) {
+      ctx.beginPath();
+      for (let i = 0; i < crest.length; i += 2) {
+        const [sx, cy, , lift] = crest[i];
+        const yy = cy + lift * (0.28 * k);
+        i === 0 ? ctx.moveTo(sx, yy) : ctx.lineTo(sx, yy);
+      }
+      ctx.stroke();
+    }
+  }
+}
+
+// BACKGROUND: the vegetated Cape Byron headland + lighthouse, drawn behind the
+// waves so the swell peels in front of it. Right-hander: the cape fills the
+// RIGHT side of the frame and the wave runs away from it to the left.
+function drawHeadland() {
+  const hor = HOR();
+  const tip = project(POINT_X, ROCK_TIP_Y);          // reef point on the water
+  if (tip.x < -240) return;                          // point scrolled off-screen left
+  const baseX = Math.max(tip.x - 24, W * 0.64);      // where the grass meets the sea
+  const peakX = baseX + (W - baseX) * 0.66, peakY = hor - H * 0.12;
+  const wl = H * 0.97;
+
+  const gg = ctx.createLinearGradient(0, peakY, 0, wl);
+  gg.addColorStop(0, LOC.hillsFar);
+  gg.addColorStop(1, LOC.hills);
+  ctx.fillStyle = gg;
+  ctx.beginPath();
+  ctx.moveTo(W + 20, hor + 4);
+  ctx.lineTo(W + 20, peakY + H * 0.02);
+  ctx.quadraticCurveTo(peakX + (W - baseX) * 0.3, peakY - 6, peakX, peakY);       // summit
+  ctx.quadraticCurveTo(peakX - (W - baseX) * 0.55, peakY + H * 0.05, baseX, hor + 2);  // down to the shoreline
+  ctx.lineTo(baseX, hor + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // vegetation dapple
+  ctx.fillStyle = 'rgba(28,54,26,.26)';
+  for (let i = 0; i < 20; i++) {
+    const t = hash(i, 7), u = hash(7, i);
+    const vx = W + 10 - (W + 10 - baseX) * t;
+    const vy = peakY + (tip.y - peakY) * (0.12 + u * 0.82);
+    if (vy > hor + 4) continue;
+    ctx.beginPath(); ctx.ellipse(vx, vy, 7 + t * 11, 4 + u * 6, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Cape Byron lighthouse on the summit
+  if (LOC.lighthouse) {
+    const lx = peakX - (W - baseX) * 0.05, ly = peakY - 2;
+    const tw = Math.max(6, W * 0.013), th = Math.max(22, H * 0.048);
+    ctx.fillStyle = '#f6f9fb';
+    ctx.beginPath();
+    ctx.moveTo(lx - tw * 0.5, ly);
+    ctx.lineTo(lx - tw * 0.34, ly - th);
+    ctx.lineTo(lx + tw * 0.34, ly - th);
+    ctx.lineTo(lx + tw * 0.5, ly);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,140,150,.5)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#cf3b34';                                       // gallery
+    ctx.fillRect(lx - tw * 0.5, ly - th - tw * 0.5, tw, tw * 0.5);
+    ctx.beginPath(); ctx.arc(lx, ly - th - tw * 0.5, tw * 0.42, Math.PI, 0); ctx.fill();  // dome
+    const glint = 0.5 + 0.5 * Math.sin(tGlobal * 2.5);              // lamp
+    ctx.fillStyle = 'rgba(255,245,180,' + (0.35 + glint * 0.5) + ')';
+    ctx.beginPath(); ctx.arc(lx, ly - th - tw * 0.15, tw * 0.28, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// FOREGROUND: the compact rocky reef finger at the point, drawn after the waves
+// so the whitewater looks like it's wrapping onto the rocks.
+function drawReefTip() {
+  const tip = project(POINT_X, ROCK_TIP_Y);
+  if (tip.x < -120) return;
+  const steps = 5;
+  const edge = [];
+  for (let i = 0; i <= steps; i++) {
+    const yy = ROCK_TIP_Y + (SHORE_Y - 40 - ROCK_TIP_Y) * (i / steps);
+    const xx = POINT_X + 30 - 90 * (i / steps) - 16 * Math.sin(i * 2.1);
+    edge.push(project(xx, yy));
+  }
+  const rightX = Math.max(W + 30, ...edge.map(p => p.x)) + 30;
+  ctx.beginPath();
+  ctx.moveTo(rightX, H + 30);
+  ctx.lineTo(rightX, Math.max(tip.y - 4, HOR() + 4));
+  for (const p of edge) ctx.lineTo(p.x, p.y);
+  ctx.lineTo(edge[edge.length - 1].x, H + 30);
+  ctx.closePath();
+  const rg = ctx.createLinearGradient(0, tip.y - 10, 0, H);
+  rg.addColorStop(0, '#54492f');
+  rg.addColorStop(0.5, '#5f5539');
+  rg.addColorStop(1, '#6f6247');
+  ctx.fillStyle = rg;
+  ctx.fill();
+
+  for (let i = 0; i < 3; i++) {
+    const p = project(POINT_X + 50 - i * 40, ROCK_TIP_Y + 60 + i * 90);
+    ctx.fillStyle = i % 2 ? '#4e4530' : '#5e523a';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, 11 * p.s * 2.2, 6 * p.s * 2.2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.72)';
+    ctx.beginPath();
+    ctx.ellipse(p.x + 6 * p.s, p.y + 4 * p.s, 9 * p.s * (1.6 + 0.5 * Math.sin(tGlobal * 3 + i)), 3 * p.s * 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPlayer() {
+  const p = player;
+  const pr = project(p.x, p.y);
+  const s = Math.max(pr.s * 2.3, 0.55);        // sprite scale (oversized for readability)
+
+  // the wave is 3-dimensional: riding the face lifts you up the wall.
+  // dy=0 is the crest (top of the face), dy=130 the trough — elevate accordingly.
+  let faceLift = 0;
+  for (const w of waves) {
+    const dy = p.y - w.y;
+    if (dy > -60 && dy < 150) {
+      const sw = FL() / Math.max(eyeY - w.y, 150);
+      const lift = Math.max(2, Math.min(crestHeightWorld(w, p.x) * VEX * sw * 0.85, H * 0.17));
+      const u = Math.max(0, Math.min(1, 1 - dy / 140));
+      faceLift = lift * u * 0.95;
+      break;
+    }
+  }
+  const sx = pr.x, sy = pr.y - faceLift;        // sy = where the mast meets the (wave) surface
+  const spin = p.tumble > 0 ? p.tumble * 9 : 0;
+  const hx = Math.sin(p.h), hy = -Math.cos(p.h);
+  const psi = Math.atan2(hy * 0.5, hx) + spin; // screen-space board angle (foreshortened)
+  const lean = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  const spd = Math.hypot(p.vx, p.vy);
+  const flying = p.tumble <= 0 && spd > 70;    // up on the foil once there's speed
+  const fly = (flying ? 16 : 4) * s;           // board height above the water
+
+  // --- underwater: front wing + mast shadow (drawn on the water, below the board)
+  if (p.tumble <= 0) {
+    ctx.fillStyle = 'rgba(10,60,96,.22)';
+    ctx.beginPath();
+    ctx.ellipse(sx + 3 * s, sy + 3 * s, 20 * s, 6 * s, 0, 0, Math.PI * 2);   // shadow
+    ctx.fill();
+    ctx.fillStyle = 'rgba(18,90,130,.5)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + 2 * s, 15 * s, 3.6 * s, psi * 0.3, 0, Math.PI * 2); // front wing
+    ctx.fill();
+  }
+
+  // --- mast piercing the surface + spray where it cuts the water
+  if (flying) {
+    ctx.strokeStyle = 'rgba(20,70,100,.85)';
+    ctx.lineWidth = Math.max(1.4, 2.6 * s);
+    ctx.beginPath(); ctx.moveTo(sx - 1 * s, sy); ctx.lineTo(sx - 1 * s, sy - fly + 2 * s); ctx.stroke();
+    // wash ring / spray at the waterline
+    ctx.fillStyle = 'rgba(255,255,255,.8)';
+    const wob = 1 + Math.sin(tGlobal * 20) * 0.4;
+    ctx.beginPath(); ctx.ellipse(sx, sy, 6 * s * wob, 2.4 * s, 0, 0, Math.PI * 2); ctx.fill();
+    if (!RM && Math.random() < 0.7) {
+      trail.push({ x: p.x - hx * 14, y: p.y - hy * 14, t: 0, life: 0.7, r: 1 + Math.random() * 1.5 });
+    }
+  }
+
+  ctx.save();
+  ctx.translate(sx, sy - fly);   // board + rider ride ABOVE the surface on the foil
+
+  // board
+  ctx.save();
+  ctx.rotate(psi);
+  ctx.fillStyle = '#f4f8fa';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22 * s, 6 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(8,60,84,.4)';
+  ctx.lineWidth = Math.max(1, 1.1 * s);
+  ctx.stroke();
+  ctx.strokeStyle = '#22d3ee';
+  ctx.lineWidth = Math.max(1, 2 * s);
+  ctx.beginPath(); ctx.moveTo(-15 * s, 0); ctx.lineTo(16 * s, 0); ctx.stroke();
+  ctx.restore();
+
+  // rider (standing, leaning into turns)
+  const lx = lean * 6 * s;
+  ctx.strokeStyle = '#12303e';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1.5, 3.4 * s);
+  ctx.beginPath();
+  ctx.moveTo(-6 * s, -1 * s); ctx.lineTo(-3 * s + lx * 0.4, -13 * s);   // back leg
+  ctx.moveTo(7 * s, -1 * s); ctx.lineTo(3.5 * s + lx * 0.4, -13 * s);   // front leg
+  ctx.moveTo(0 + lx * 0.4, -13 * s);
+  ctx.quadraticCurveTo(lx * 0.8, -22 * s, lx, -29 * s);                 // torso
+  ctx.stroke();
+  // arms
+  ctx.lineWidth = Math.max(1.2, 2.4 * s);
+  ctx.beginPath();
+  ctx.moveTo(lx * 0.9, -25 * s);
+  ctx.lineTo(lx * 0.9 - 10 * s, -20 * s);
+  ctx.moveTo(lx * 0.9, -25 * s);
+  ctx.lineTo(lx * 0.9 + 10 * s, -21 * s);
+  ctx.stroke();
+  // head
+  ctx.fillStyle = '#2a1f16';
+  ctx.beginPath(); ctx.arc(lx, -34 * s, 4.5 * s, 0, Math.PI * 2); ctx.fill();
+  // cyan rashguard hint
+  ctx.strokeStyle = 'rgba(34,211,238,.8)';
+  ctx.lineWidth = Math.max(1, 1.4 * s);
+  ctx.beginPath();
+  ctx.moveTo(lx * 0.5, -16 * s);
+  ctx.quadraticCurveTo(lx * 0.8, -22 * s, lx, -27 * s);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // multiplier chip
+  if (p.ride && p.rideT > 0.3 && p.tumble <= 0) {
+    const cy = sy - fly - 40 * s;
+    ctx.font = '800 ' + Math.max(10, Math.round(11 * s)) + 'px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(6,32,46,.5)';
+    ctx.strokeText('×' + p.mult.toFixed(1), sx, cy);
+    ctx.fillStyle = p.mult > 3.4 ? '#fff' : 'rgba(255,255,255,.9)';
+    ctx.fillText('×' + p.mult.toFixed(1), sx, cy);
+  }
+}
+
+function draw() {
+  drawSkyAndSea();
+  drawHeadland();     // green cape + lighthouse, behind the swell
+
+  // wake trail
+  for (const tr of trail) {
+    const p = project(tr.x, tr.y);
+    const a = (1 - tr.t / tr.life) * 0.5;
+    ctx.fillStyle = 'rgba(255,255,255,' + a + ')';
+    ctx.beginPath(); ctx.arc(p.x, p.y, tr.r * p.s * 1.4 * (1 + tr.t * 1.5), 0, Math.PI * 2); ctx.fill();
+  }
+
+  // waves far -> near, player drawn between (occlusion).
+  // The wave being ridden is ALWAYS behind the rider — you're on its face,
+  // never hidden by it.
+  const sorted = [...waves].sort((a, b) => a.y - b.y);
+  const far = sorted.filter(w => w.y <= player.y + 30 || w === player.ride);
+  const near = sorted.filter(w => !far.includes(w));
+  for (const w of far) drawWave(w);
+  drawPlayer();
+  for (const w of near) drawWave(w);
+
+  drawReefTip();
+
+  // takeoff marker — where to motor back to for the next one
+  if (state === 'run' && !player.ride && player.tumble <= 0) {
+    const tp = project(TAKEOFF_X, BREAK_Y);
+    const pulse = 0.6 + 0.4 * Math.sin(tGlobal * 4);
+    ctx.strokeStyle = 'rgba(124,238,252,' + (0.4 + pulse * 0.4) + ')';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(tp.x, tp.y, 20 * tp.s * 2 * pulse, 7 * tp.s * 2 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(124,238,252,.9)';
+    ctx.font = '700 10px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('TAKEOFF', tp.x, tp.y - 16 * tp.s * 2 - 4);
+  }
+
+  // splash particles
+  for (const pt of particles) {
+    const p = project(pt.x, pt.y);
+    const a = Math.max(0, 1 - pt.t / pt.life);
+    ctx.fillStyle = 'rgba(255,255,255,' + a * 0.9 + ')';
+    ctx.beginPath(); ctx.arc(p.x, p.y, pt.r * p.s * 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // toasts
+  for (const to of toasts) {
+    const p = project(to.x, to.y);
+    const a = to.t < 0.15 ? to.t / 0.15 : Math.max(0, 1 - (to.t - 0.9) / (to.life - 0.9));
+    ctx.globalAlpha = Math.max(0, Math.min(1, a));
+    ctx.font = '800 15px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(6,32,46,.55)';
+    const ty = p.y - 40 - to.t * 26;
+    ctx.strokeText(to.text, Math.max(80, Math.min(W - 80, p.x)), ty);
+    ctx.fillStyle = to.color;
+    ctx.fillText(to.text, Math.max(80, Math.min(W - 80, p.x)), ty);
+    ctx.globalAlpha = 1;
+  }
+}
+
+// debug hooks for testing
+window.__dbg = () => ({
+  state, py: Math.round(player.y), px: Math.round(player.x), vy: Math.round(player.vy),
+  h: +player.h.toFixed(2), tumble: +player.tumble.toFixed(2),
+  waves: waves.map(w => ({ y: Math.round(w.y), breakY: Math.round(w.breakY), broken: w.broken,
+    closing: w.closing, energy: +w.energy.toFixed(2), peelX: Math.round(w.peelX) })),
+  ride: !!player.ride, waveScore: Math.round(player.waveScore), score: Math.round(score),
+  zoom: +zoomK.toFixed(2), eyeX: Math.round(eyeX),
+  screenX: Math.round(project(player.x, player.y).x), W
+});
+window.__step = s => { const n = Math.round(s * 60); for (let i = 0; i < n; i++) update(1 / 60); };
+window.__setP = o => Object.assign(player, o);
+window.__keys = keys;
+
+// ---------- loop (fixed-step: throttled tabs still run true speed) ----------
+let last = performance.now(), acc = 0;
+const STEP = 1 / 60;
+function frame(now) {
+  acc += Math.min((now - last) / 1000, 0.3);
+  last = now;
+  if (!window.__pause) {
+    let n = 0;
+    while (acc >= STEP && n < 10) { update(STEP); acc -= STEP; n++; }
+    if (n === 10) acc = 0;
+  } else acc = 0;
+  draw();
+  requestAnimationFrame(frame);
+}
+// seed the lineup: one set on its way in, another behind it
+spawnWave(); waves[0].y = BREAK_Y - 420;
+spawnWave(); waves[1].y = BREAK_Y - 420 - WAVE_SPEED * CONFIG.wavePeriodSec;
+applyLocationLabels();
+frameCamera();
+requestAnimationFrame(frame);
+})();
+</script>
