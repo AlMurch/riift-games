@@ -89,8 +89,8 @@
     Motor up with <b>SPACE</b> &mdash; the battery only holds <b>45&nbsp;s</b>, so let<br>
     the wave do the work: <b>steep sections generate speed</b>, the<br>
     flats bleed it, and if you're too slow off the wave <b>you stall</b>.<br>
-    Catch the right-hander off the point, carve the long wall,<br>
-    kick out before the closeout &mdash; the squad scores every wave.
+    Catch the right-hander off the point, carve the long wall, kick<br>
+    out before the closeout &mdash; and <b>stay off the rocks and the sand</b>.
   </div>
   <div class="cta caps" id="ovCta">Press any key / tap to surf</div>
 </div>
@@ -630,16 +630,23 @@ function updatePlayer(dt) {
   p.x += p.vx * dt;
   p.y += p.vy * dt;
 
-  // the rocky shoreline — soft push-off along its diagonal, no penalty
+  // the rocks are a HARD limit — hit them and you're off (washed back clear)
   if (p.y > ROCK_TIP_Y - 20 && p.x > rockEdgeX(p.y) - 50) {
-    p.x = rockEdgeX(p.y) - 50;
-    if (p.vx > 0) p.vx = -40;
+    if (p.safe <= 0) {
+      wipeout('ONTO THE ROCKS!');
+      p.x = rockEdgeX(p.y) - 80; p.vx = -110; p.vy *= 0.3;
+      return;
+    }
+    p.x = rockEdgeX(p.y) - 60; p.vx = Math.min(p.vx, -40);
   }
-  // beach — run aground softly
+  // so is the beach — run aground and you're done, wave points lost
   if (p.y > SHORE_Y - 90) {
-    p.y = SHORE_Y - 90;
-    if (p.vy > 0) p.vy = -40;
-    if (p.ride) bankWave(false);
+    if (p.safe <= 0) {
+      wipeout('BEACHED!');
+      p.y = SHORE_Y - 110; p.vx *= 0.2; p.vy = -110;
+      return;
+    }
+    p.y = SHORE_Y - 110; p.vy = Math.min(p.vy, -60);
   }
   if (p.y < SPAWN_Y - 60) { p.y = SPAWN_Y - 60; p.vy = Math.max(p.vy, 0); }
 
