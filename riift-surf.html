@@ -84,7 +84,7 @@
   <div class="sub caps-wide" id="ovSub">Wategos &middot; Byron Bay</div>
   <div class="rule"></div>
   <div class="howto">
-    <span class="key">&#9664;</span><span class="key">&#9654;</span> steer &nbsp;&middot;&nbsp; <span class="key">SPACE</span> motor &nbsp;&middot;&nbsp; <span class="key">R</span> restart<br>
+    <span class="key">&#9664;</span><span class="key">&#9654;</span> steer &nbsp;&middot;&nbsp; <span class="key">SPACE</span> motor &nbsp;&middot;&nbsp; <span class="key">R</span> restart &nbsp;&middot;&nbsp; <span class="key">M</span> music<br>
     Hold <b>SPACE</b> to motor up onto the foil, arc around 180&deg;<br>
     and catch the <b>right-hander</b> wrapping off Cape Byron.<br>
     <b>Carve up &amp; down the face</b> for speed as it peels left &mdash;<br>
@@ -160,6 +160,70 @@ function splash() {
   const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
   f.type = 'lowpass'; f.frequency.value = 700; g.gain.value = 0.35;
   s.buffer = buf; s.connect(f).connect(g).connect(AC.destination); s.start(t);
+}
+
+// ---------- music — 8-bit surf loop, California Games energy (M toggles) ----------
+let musicGain = null, musicTimer = null, musicNext = 0, musicStep = 0, musicOn = true, hatBuf = null;
+const MBPM = 132, MSPB = 60 / MBPM / 2;        // 8th-note grid
+const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
+// original A-mixolydian surf riff, 4 bars of 8ths (0 = rest)
+const M_LEAD = [69, 72, 74, 76, 79, 76, 74, 72, 67, 71, 72, 74, 74, 72, 71, 67,
+                69, 72, 74, 76, 79, 81, 79, 76, 74, 72, 71, 69, 67, 64, 67, 0];
+const M_BASS = [45, 45, 52, 45, 45, 45, 52, 45, 43, 43, 50, 43, 43, 43, 50, 43,
+                45, 45, 52, 45, 45, 45, 52, 45, 40, 40, 47, 40, 43, 43, 45, 45];
+function mBlip(freq, t, dur, vol, type) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(musicGain);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function mHat(t, vol) {
+  const src = AC.createBufferSource(), g = AC.createGain(), f = AC.createBiquadFilter();
+  src.buffer = hatBuf; f.type = 'highpass'; f.frequency.value = 6500;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+  src.connect(f).connect(g).connect(musicGain);
+  src.start(t);
+}
+function mKick(t) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(130, t);
+  o.frequency.exponentialRampToValueAtTime(44, t + 0.1);
+  g.gain.setValueAtTime(0.1, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+  o.connect(g).connect(musicGain);
+  o.start(t); o.stop(t + 0.16);
+}
+function scheduleMusic() {
+  if (!AC || !musicOn) return;
+  if (musicNext < AC.currentTime - 0.1) musicNext = AC.currentTime + 0.05;  // resync after a pause
+  while (musicNext < AC.currentTime + 0.45) {
+    const i = musicStep % M_LEAD.length;
+    if (M_LEAD[i]) mBlip(NOTE(M_LEAD[i]), musicNext, MSPB * 0.92, 0.05, 'square');
+    if (M_BASS[i]) mBlip(NOTE(M_BASS[i]), musicNext, MSPB * 0.85, 0.075, 'triangle');
+    mHat(musicNext, i % 2 ? 0.014 : 0.026);
+    if (i % 4 === 0) mKick(musicNext);
+    musicStep++; musicNext += MSPB;
+  }
+}
+function startMusic() {
+  if (!AC || musicTimer) return;
+  hatBuf = AC.createBuffer(1, 2400, AC.sampleRate);
+  const d = hatBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  musicGain = AC.createGain();
+  musicGain.gain.value = 0.55;
+  musicGain.connect(AC.destination);
+  musicNext = AC.currentTime + 0.1;
+  musicTimer = setInterval(scheduleMusic, 150);
+}
+function toggleMusic() {
+  musicOn = !musicOn;
+  if (musicGain) musicGain.gain.value = musicOn ? 0.55 : 0;
+  if (state === 'run') toast(musicOn ? 'MUSIC ON' : 'MUSIC OFF', '#7ceefc');
 }
 
 // ---------- tuneable parameters ----------
@@ -397,6 +461,7 @@ function wipeout() {
 // ---------- input ----------
 function anyStart() {
   audio();
+  startMusic();
   if (state === 'menu') { state = 'run'; overlay.classList.add('hidden'); }
 }
 addEventListener('keydown', e => {
@@ -406,6 +471,7 @@ addEventListener('keydown', e => {
   if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
   if (e.code === 'Space' || e.code === 'ArrowUp') keys.motor = true;
   if (e.code === 'KeyR' && state === 'run') resetSession();
+  if (e.code === 'KeyM') toggleMusic();
 });
 addEventListener('keyup', e => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
@@ -923,80 +989,118 @@ function drawPlayer() {
   const lean = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
   const spd = Math.hypot(p.vx, p.vy);
   const flying = p.tumble <= 0 && spd > 70;    // up on the foil once there's speed
-  const fly = (flying ? 16 : 4) * s;           // board height above the water
+  const fly = (flying ? 26 : 5) * s;           // board height above the water — a real foil gap
+  const dirX = Math.cos(psi), dirY = Math.sin(psi);   // screen-space travel direction
 
-  // --- underwater: front wing + mast shadow (drawn on the water, below the board)
+  // --- underwater: shadow ON the water + the foil wing assembly below the surface
   if (p.tumble <= 0) {
     ctx.fillStyle = 'rgba(10,60,96,.22)';
     ctx.beginPath();
-    ctx.ellipse(sx + 3 * s, sy + 3 * s, 20 * s, 6 * s, 0, 0, Math.PI * 2);   // shadow
+    ctx.ellipse(sx + 3 * s, sy + 3 * s, 20 * s, 6 * s, 0, 0, Math.PI * 2);   // shadow on the surface
     ctx.fill();
-    ctx.fillStyle = 'rgba(18,90,130,.5)';
-    ctx.beginPath();
-    ctx.ellipse(sx, sy + 2 * s, 15 * s, 3.6 * s, psi * 0.3, 0, Math.PI * 2); // front wing
-    ctx.fill();
+    // fuselage + front wing + stabiliser, clearly under water
+    ctx.save();
+    ctx.translate(sx, sy + 6 * s);
+    ctx.rotate(psi * 0.35);
+    ctx.strokeStyle = 'rgba(14,70,104,.55)';
+    ctx.lineWidth = Math.max(1, 2 * s);
+    ctx.beginPath(); ctx.moveTo(-11 * s, 0); ctx.lineTo(9 * s, 0); ctx.stroke();       // fuselage
+    ctx.fillStyle = 'rgba(18,90,130,.55)';
+    ctx.beginPath(); ctx.ellipse(4 * s, 0, 13 * s, 3.4 * s, 0, 0, Math.PI * 2); ctx.fill();   // front wing
+    ctx.beginPath(); ctx.ellipse(-10 * s, 0, 6 * s, 2 * s, 0, 0, Math.PI * 2); ctx.fill();    // stab
+    ctx.restore();
   }
 
   // --- mast piercing the surface + spray where it cuts the water
   if (flying) {
-    ctx.strokeStyle = 'rgba(20,70,100,.85)';
-    ctx.lineWidth = Math.max(1.4, 2.6 * s);
-    ctx.beginPath(); ctx.moveTo(sx - 1 * s, sy); ctx.lineTo(sx - 1 * s, sy - fly + 2 * s); ctx.stroke();
+    ctx.strokeStyle = 'rgba(20,70,100,.9)';
+    ctx.lineWidth = Math.max(1.6, 3 * s);
+    ctx.beginPath(); ctx.moveTo(sx, sy + 5 * s); ctx.lineTo(sx, sy - fly + 2 * s); ctx.stroke();
     // wash ring / spray at the waterline
-    ctx.fillStyle = 'rgba(255,255,255,.8)';
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
     const wob = 1 + Math.sin(tGlobal * 20) * 0.4;
-    ctx.beginPath(); ctx.ellipse(sx, sy, 6 * s * wob, 2.4 * s, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(sx, sy, 7 * s * wob, 2.6 * s, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.4)';
+    ctx.beginPath(); ctx.ellipse(sx - dirX * 8 * s, sy + 1 * s, 10 * s, 3 * s, 0, 0, Math.PI * 2); ctx.fill();
     if (!RM && Math.random() < 0.7) {
       trail.push({ x: p.x - hx * 14, y: p.y - hy * 14, t: 0, life: 0.7, r: 1 + Math.random() * 1.5 });
     }
   }
 
+  // heading chevrons on the water ahead — which way you're pointing at a glance
+  if (p.tumble <= 0 && state === 'run') {
+    ctx.strokeStyle = 'rgba(255,255,255,.55)';
+    ctx.lineWidth = Math.max(1.2, 1.8 * s);
+    ctx.lineCap = 'round';
+    for (let k = 1; k <= 2; k++) {
+      const cxx = sx + dirX * (30 + k * 13) * s, cyy = sy + dirY * (30 + k * 13) * s * 0.55;
+      const px2 = -dirY, py2 = dirX;   // perpendicular
+      ctx.globalAlpha = 0.7 - k * 0.22;
+      ctx.beginPath();
+      ctx.moveTo(cxx - dirX * 5 * s + px2 * 5 * s, cyy - dirY * 3 * s + py2 * 3 * s);
+      ctx.lineTo(cxx, cyy);
+      ctx.lineTo(cxx - dirX * 5 * s - px2 * 5 * s, cyy - dirY * 3 * s - py2 * 3 * s);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   ctx.save();
   ctx.translate(sx, sy - fly);   // board + rider ride ABOVE the surface on the foil
 
-  // board
+  // board — pointed NOSE toward travel, squared tail (unmistakable direction)
   ctx.save();
   ctx.rotate(psi);
   ctx.fillStyle = '#f4f8fa';
   ctx.beginPath();
-  ctx.ellipse(0, 0, 22 * s, 6 * s, 0, 0, Math.PI * 2);
+  ctx.moveTo(24 * s, 0);                                  // nose tip
+  ctx.quadraticCurveTo(12 * s, -6.5 * s, -13 * s, -5.5 * s);
+  ctx.quadraticCurveTo(-19 * s, -5 * s, -19 * s, 0);      // squared tail
+  ctx.quadraticCurveTo(-19 * s, 5 * s, -13 * s, 5.5 * s);
+  ctx.quadraticCurveTo(12 * s, 6.5 * s, 24 * s, 0);
+  ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = 'rgba(8,60,84,.4)';
   ctx.lineWidth = Math.max(1, 1.1 * s);
   ctx.stroke();
   ctx.strokeStyle = '#22d3ee';
   ctx.lineWidth = Math.max(1, 2 * s);
-  ctx.beginPath(); ctx.moveTo(-15 * s, 0); ctx.lineTo(16 * s, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-16 * s, 0); ctx.lineTo(18 * s, 0); ctx.stroke();
+  // cyan nose flash
+  ctx.fillStyle = '#22d3ee';
+  ctx.beginPath(); ctx.arc(19 * s, 0, 2.4 * s, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
-  // rider (standing, leaning into turns)
+  // rider — surf stance facing the direction of travel: feet along the board,
+  // torso + head leaning forward, front arm pointing where they're going
   const lx = lean * 6 * s;
+  const fwd = k => k * s * dirX;               // helper: forward offset in screen space
   ctx.strokeStyle = '#12303e';
   ctx.lineCap = 'round';
   ctx.lineWidth = Math.max(1.5, 3.4 * s);
   ctx.beginPath();
-  ctx.moveTo(-6 * s, -1 * s); ctx.lineTo(-3 * s + lx * 0.4, -13 * s);   // back leg
-  ctx.moveTo(7 * s, -1 * s); ctx.lineTo(3.5 * s + lx * 0.4, -13 * s);   // front leg
-  ctx.moveTo(0 + lx * 0.4, -13 * s);
-  ctx.quadraticCurveTo(lx * 0.8, -22 * s, lx, -29 * s);                 // torso
+  ctx.moveTo(fwd(-8), -1 * s + dirY * -8 * s * 0.3); ctx.lineTo(fwd(-3) + lx * 0.4, -13 * s);  // back leg on the tail
+  ctx.moveTo(fwd(9), -1 * s + dirY * 9 * s * 0.3); ctx.lineTo(fwd(4) + lx * 0.4, -13 * s);     // front leg toward the nose
+  ctx.moveTo(fwd(1) + lx * 0.4, -13 * s);
+  ctx.quadraticCurveTo(fwd(3) + lx * 0.8, -22 * s, fwd(5) + lx, -29 * s);                      // torso leans forward
   ctx.stroke();
-  // arms
+  // arms: front arm extended toward travel, back arm trailing
   ctx.lineWidth = Math.max(1.2, 2.4 * s);
   ctx.beginPath();
-  ctx.moveTo(lx * 0.9, -25 * s);
-  ctx.lineTo(lx * 0.9 - 10 * s, -20 * s);
-  ctx.moveTo(lx * 0.9, -25 * s);
-  ctx.lineTo(lx * 0.9 + 10 * s, -21 * s);
+  ctx.moveTo(fwd(4) + lx * 0.9, -25 * s);
+  ctx.lineTo(fwd(16) + lx * 0.9, -22 * s + dirY * 3 * s);   // front arm points forward
+  ctx.moveTo(fwd(4) + lx * 0.9, -25 * s);
+  ctx.lineTo(fwd(-7) + lx * 0.9, -19 * s);                  // back arm low
   ctx.stroke();
-  // head
+  // head, shifted toward the nose
   ctx.fillStyle = '#2a1f16';
-  ctx.beginPath(); ctx.arc(lx, -34 * s, 4.5 * s, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(fwd(6) + lx, -34 * s, 4.5 * s, 0, Math.PI * 2); ctx.fill();
   // cyan rashguard hint
   ctx.strokeStyle = 'rgba(34,211,238,.8)';
   ctx.lineWidth = Math.max(1, 1.4 * s);
   ctx.beginPath();
-  ctx.moveTo(lx * 0.5, -16 * s);
-  ctx.quadraticCurveTo(lx * 0.8, -22 * s, lx, -27 * s);
+  ctx.moveTo(fwd(1) + lx * 0.5, -16 * s);
+  ctx.quadraticCurveTo(fwd(3) + lx * 0.8, -22 * s, fwd(5) + lx, -27 * s);
   ctx.stroke();
 
   ctx.restore();
